@@ -57,6 +57,22 @@ elif r.error.code in ["budget", "limited"]:
 
 `UmicatAI.complete({"prompt": ...})` is a one-shot completion with no playbook.
 
+## Developing without Steam
+
+Running from the Godot editor, the SDK can sign in as **you** instead of asking
+Steam — no Steam client, no `steam_appid.txt`:
+
+1. Create an access token at umicat.ai → Settings → Access tokens.
+2. Either set the environment variable `UMICAT_DEV_TOKEN`, or paste it into
+   **Project → Tools → umicat AI: Developer token…** (kept in this machine's
+   `user://` for the project — never in the project folder or in git).
+
+Only an **editor build** reads it. An exported game ignores the token and always
+signs players in through Steam, so a token left on your machine cannot ship.
+Your calls count as one player against the AI service's per-player daily limit
+and its monthly budget, which must be set (Dashboard → Steam access) even before
+you have an AppID. `UmicatAI.is_dev_session()` tells you which path you are on.
+
 ## Testing before you have your own AppID
 
 Use Valve's test app **480**: `steam_appid.txt` containing `480`, and 480 in

@@ -26,6 +26,14 @@ extends Node
 ##   steam_key     502  Steam refused the developer's Web API key
 ##   timeout / network / server
 ## A game should treat budget and limited as "the character is quiet for now".
+##
+## DEVELOPING WITHOUT STEAM. Run from the Godot editor with a umicat access
+## token set — the environment variable UMICAT_DEV_TOKEN, or Project → Tools →
+## "umicat AI: Developer token…", which keeps it in this machine's user:// —
+## and the SDK signs in as YOU instead of asking Steam. Only an editor build
+## does this (`OS.has_feature("editor")`): an exported game ignores the token
+## and always uses Steam, so a token left on a machine never ships. The token
+## is never read from the project's files.
 
 signal signed_in(steam_id: String)
 signal _sign_in_finished
@@ -35,6 +43,9 @@ const DEFAULT_BASE_URL := "https://api.umicat.ai"
 const VERSION := "0.1.0"
 ## Renew this long before the token's expiry, so a call never leaves with a token that dies in flight.
 const RENEW_MARGIN_MS := 60_000
+## Where the editor menu keeps the developer token: this machine's per-project
+## user data, never the project folder (not in git, not in an export).
+const DEV_TOKEN_FILE := "user://umicat_dev_token"
 
 var project_id := ""
 var base_url := DEFAULT_BASE_URL
@@ -83,6 +94,21 @@ func steam_id() -> String:
 	return _steam_id
 
 
+## True when signed in as the developer (editor + dev token), not through Steam.
+func is_dev_session() -> bool:
+	return _steam_id.begins_with("dev:")
+
+
+## The developer token, but only in an editor build. Exported games get "".
+static func dev_token() -> String:
+	if not OS.has_feature("editor"):
+		return ""
+	var t := OS.get_environment("UMICAT_DEV_TOKEN").strip_edges()
+	if t == "" and FileAccess.file_exists(DEV_TOKEN_FILE):
+		t = FileAccess.get_file_as_string(DEV_TOKEN_FILE).strip_edges()
+	return t
+
+
 func sign_out() -> void:
 	_token = ""
 	_token_expires_ms = 0
@@ -97,7 +123,11 @@ func sign_in() -> Dictionary:
 		await _sign_in_finished
 		return _last_sign_in
 	_signing_in = true
-	_last_sign_in = await _exchange_fresh_ticket()
+	var dev := dev_token()
+	if dev != "":
+		_last_sign_in = await _dev_session(dev)
+	else:
+		_last_sign_in = await _exchange_fresh_ticket()
 	_signing_in = false
 	_sign_in_finished.emit()
 	return _last_sign_in
@@ -130,6 +160,15 @@ func _call(path: String, request: Dictionary) -> Dictionary:
 	return out
 
 
+func _dev_session(access_token: String) -> Dictionary:
+	if project_id == "":
+		return _fail("not_configured", 0, "call UmicatAI.configure(project_id) first")
+	var res := await _post("/dev/session", {}, false, access_token)
+	if not res.ok:
+		return res
+	return _adopt_session(res.body)
+
+
 func _exchange_fresh_ticket() -> Dictionary:
 	if project_id == "":
 		return _fail("not_configured", 0, "call UmicatAI.configure(project_id) first")
@@ -146,9 +185,13 @@ func _exchange_fresh_ticket() -> Dictionary:
 	steam.cancelAuthTicket(ticket.handle)
 	if not res.ok:
 		return res
-	_token = String(res.body.get("token", ""))
-	_token_expires_ms = int(res.body.get("expiresAt", 0))
-	_steam_id = str(res.body.get("steamId", ""))
+	return _adopt_session(res.body)
+
+
+func _adopt_session(body: Dictionary) -> Dictionary:
+	_token = String(body.get("token", ""))
+	_token_expires_ms = int(body.get("expiresAt", 0))
+	_steam_id = str(body.get("steamId", ""))
 	if _token == "":
 		return _fail("server", 200, "the server answered the sign-in without a token")
 	signed_in.emit(_steam_id)
@@ -179,12 +222,14 @@ func _web_api_ticket(steam: Object) -> Dictionary:
 	return {"handle": handle, "hex": got.hex}
 
 
-func _post(path: String, body: Dictionary, with_token: bool) -> Dictionary:
+func _post(path: String, body: Dictionary, with_token: bool, bearer_override := "") -> Dictionary:
 	var http := HTTPRequest.new()
 	http.timeout = timeout_sec
 	add_child(http)
 	var headers := PackedStringArray(["Content-Type: application/json", "User-Agent: umicat-godot-sdk/" + VERSION])
-	if with_token:
+	if bearer_override != "":
+		headers.append("Authorization: Bearer " + bearer_override)
+	elif with_token:
 		headers.append("Authorization: Bearer " + _token)
 	var url := "%s/ext/v1/ai-services/%s%s" % [base_url, project_id.uri_encode(), path]
 	var err := http.request(url, headers, HTTPClient.METHOD_POST, JSON.stringify(body))

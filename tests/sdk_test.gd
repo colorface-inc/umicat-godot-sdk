@@ -22,13 +22,19 @@ func check(cond: bool, name: String, detail = null) -> void:
 
 
 func _ready() -> void:
-	var steam: Object = Engine.get_singleton("Steam")
-	var init: Dictionary = steam.steamInitEx(480, false)
-	check(init.get("status", -1) == 0, "Steam initialised", init)
+	var phase := OS.get_environment("UMICAT_PHASE")
+	if phase != "dev" and phase != "dev_bad":
+		var steam: Object = Engine.get_singleton("Steam")
+		var init: Dictionary = steam.steamInitEx(480, false)
+		check(init.get("status", -1) == 0, "Steam initialised", init)
 	UmicatAI.configure(OS.get_environment("UMICAT_PROJECT"),
 		{"base_url": OS.get_environment("UMICAT_BASE") if OS.get_environment("UMICAT_BASE") != "" else "https://api.umicat.ai"})
 	UmicatAI.signed_in.connect(func(_id): sign_ins += 1)
-	if OS.get_environment("UMICAT_PHASE") == "b":
+	if phase == "dev":
+		await phase_dev()
+	elif phase == "dev_bad":
+		await phase_dev_bad()
+	elif phase == "b":
 		await phase_b()
 	else:
 		await phase_a()
@@ -89,3 +95,16 @@ func phase_b() -> void:
 	# The driver set this player's daily cap below what phase a already spent.
 	var r := await UmicatAI.act({"playbook": "suspect"})
 	check(not r.ok and r.error.code == "limited" and String(r.error.message).contains("daily"), "the per-player daily cap is `limited`", r)
+
+
+func phase_dev() -> void:
+	# UMICAT_DEV_TOKEN is set and Steam is never initialised: the developer path.
+	check(OS.has_feature("editor"), "running on an editor build (the only place a dev token is read)")
+	var r := await UmicatAI.act({"playbook": "suspect", "history": [{"from": "player", "text": "Who are you?"}]})
+	check(r.ok and String(r.get("say", "")).to_lower().contains("meow"), "a dev session answers from the released playbook, without Steam", r)
+	check(UmicatAI.is_dev_session() and UmicatAI.steam_id().begins_with("dev:"), "and is marked as the developer", UmicatAI.steam_id())
+
+
+func phase_dev_bad() -> void:
+	var r := await UmicatAI.act({"playbook": "suspect"})
+	check(not r.ok and r.error.code == "unauthorized", "a bad developer token is unauthorized, not a Steam fallback", r)

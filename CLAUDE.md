@@ -22,13 +22,20 @@ autoload. The server half is game-manager's `/ext/v1/ai-services/{id}/*`
   `Steam` identifier, so a project without GodotSteam still parses and gets
   `steam_unavailable` instead of a script error.
 - **Never throws**: every path returns `{ok, ...}` or `{ok: false, error}`.
+- **The developer path is editor-only, by construction.** `dev_token()`
+  returns "" unless `OS.has_feature("editor")`; the token comes from
+  `UMICAT_DEV_TOKEN` or `user://umicat_dev_token` (the plugin's Tools menu),
+  never from `res://`, so it is neither committed nor exported. It is a umicat
+  PAT sent to `/dev/session`; a bad one is `unauthorized`, never a silent
+  fall back to Steam.
 
 ## Verifying
 
 `umicat-infra/playwright/ai-service-godot-sdk-e2e.mjs` (needs the Steam client
 signed in and GodotSteam in `addons/godotsteam/`, which is gitignored): it sets
-up an AI service on prod and runs `tests/sdk_test.tscn` in two phases — 17 SDK
-claims plus the setup. Passed 2026-12-10, 25/25. Reverse-verified: with the 401
+up an AI service on prod and runs `tests/sdk_test.tscn` in phases: a (Steam),
+dev (a PAT, Steam never started), dev_bad, b (the per-player cap). The first
+version passed 2026-12-10, 25/25. Reverse-verified: with the 401
 retry and the shared sign-in removed, three claims fail.
 
 Not yet done: the example scene run by hand in the editor, a launch from the
