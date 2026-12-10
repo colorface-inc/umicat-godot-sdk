@@ -28,6 +28,10 @@ autoload. The server half is game-manager's `/ext/v1/ai-services/{id}/*`
   never from `res://`, so it is neither committed nor exported. It is a umicat
   PAT sent to `/dev/session`; a bad one is `unauthorized`, never a silent
   fall back to Steam.
+- **Drafts and fake replies ride query parameters** (`?playbooks=draft`,
+  `?fake=1`) added by `_dev_query` ONLY in a dev session; the server refuses
+  both for a Steam token anyway. `fake_replies` outside a dev session fails
+  locally with the fix in the message rather than reaching the server's 403.
 
 ## Verifying
 

@@ -91,7 +91,15 @@ func phase_a() -> void:
 	UmicatAI.configure(saved_id)
 
 
+func phase_fake_as_player() -> void:
+	UmicatAI.fake_replies = true
+	var r := await UmicatAI.act({"playbook": "suspect"})
+	check(not r.ok and r.error.code == "bad_request" and String(r.error.message).contains("developer session"), "a Steam session cannot ask for fake replies", r)
+
+
 func phase_b() -> void:
+	await phase_fake_as_player()
+	UmicatAI.fake_replies = false
 	# The driver set this player's daily cap below what phase a already spent.
 	var r := await UmicatAI.act({"playbook": "suspect"})
 	check(not r.ok and r.error.code == "limited" and String(r.error.message).contains("daily"), "the per-player daily cap is `limited`", r)
@@ -99,10 +107,29 @@ func phase_b() -> void:
 
 func phase_dev() -> void:
 	# UMICAT_DEV_TOKEN is set and Steam is never initialised: the developer path.
+	# The driver has written a DRAFT of "suspect" that says "woof"; the release says "meow".
 	check(OS.has_feature("editor"), "running on an editor build (the only place a dev token is read)")
-	var r := await UmicatAI.act({"playbook": "suspect", "history": [{"from": "player", "text": "Who are you?"}]})
-	check(r.ok and String(r.get("say", "")).to_lower().contains("meow"), "a dev session answers from the released playbook, without Steam", r)
+	var ask := {"playbook": "suspect", "history": [{"from": "player", "text": "Who are you?"}]}
+	var r := await UmicatAI.act(ask)
+	check(r.ok and String(r.get("say", "")).to_lower().contains("woof"), "a dev session calls the DRAFT by default, without Steam", r)
 	check(UmicatAI.is_dev_session() and UmicatAI.steam_id().begins_with("dev:"), "and is marked as the developer", UmicatAI.steam_id())
+
+	UmicatAI.use_drafts = false
+	r = await UmicatAI.act(ask)
+	check(r.ok and String(r.get("say", "")).to_lower().contains("meow"), "use_drafts = false calls the release", r)
+	UmicatAI.use_drafts = true
+
+	UmicatAI.fake_replies = true
+	var with_action := ask.duplicate()
+	with_action["actions"] = [{"name": "accuse", "args": {"who": "string", "certainty": "number"}}]
+	r = await UmicatAI.act(with_action)
+	check(r.ok and String(r.get("say", "")).begins_with("[fake reply · suspect (draft)]"), "fake_replies answers without a model", r)
+	check(r.ok and r.get("usage", {}).get("model") == "fake", "and says it was fake", r.get("usage"))
+	var acts: Array = r.get("do", [])
+	check(acts.size() == 1 and acts[0].name == "accuse" and acts[0].args.certainty == 1, "with the declared action and example arguments", acts)
+	var c := await UmicatAI.complete({"prompt": "Name three suspects"})
+	check(c.ok and String(c.get("text", "")).begins_with("[fake completion]"), "fake completions too", c)
+	UmicatAI.fake_replies = false
 
 
 func phase_dev_bad() -> void:

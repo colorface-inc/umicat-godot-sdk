@@ -34,6 +34,15 @@ extends Node
 ## does this (`OS.has_feature("editor")`): an exported game ignores the token
 ## and always uses Steam, so a token left on a machine never ships. The token
 ## is never read from the project's files.
+##
+## In a developer session:
+##   use_drafts   (default true)  playbooks come from the workspace as they are
+##                now — no release needed to try an edit. false = the release.
+##   fake_replies (default false) the server checks everything (token, playbook
+##                name, request) and answers with a made-up reply instead of
+##                calling a model: free, and never stopped by the budget. The
+##                first declared action comes back with example arguments.
+## A Steam player's session always gets the release and a real answer.
 
 signal signed_in(steam_id: String)
 signal _sign_in_finished
@@ -57,6 +66,10 @@ var ticket_timeout_sec := 10.0
 ## it (measured: steamInitEx's embed_callbacks was not enough). Harmless if the
 ## game calls it too; turn it off only if the game drives callbacks itself.
 var drive_steam_callbacks := true
+## Developer sessions only: call the playbooks in the workspace, not the release.
+var use_drafts := true
+## Developer sessions only: made-up replies, no model call, no cost.
+var fake_replies := false
 
 var _token := ""
 var _token_expires_ms := 0
@@ -70,6 +83,8 @@ func configure(p_project_id: String, options: Dictionary = {}) -> void:
 	base_url = String(options.get("base_url", base_url)).rstrip("/")
 	timeout_sec = float(options.get("timeout_sec", timeout_sec))
 	drive_steam_callbacks = bool(options.get("drive_steam_callbacks", drive_steam_callbacks))
+	use_drafts = bool(options.get("use_drafts", use_drafts))
+	fake_replies = bool(options.get("fake_replies", fake_replies))
 	sign_out()
 
 
@@ -144,7 +159,10 @@ func _call(path: String, request: Dictionary) -> Dictionary:
 	var s := await sign_in()
 	if not s.ok:
 		return s
-	var res := await _post(path, request, true)
+	if fake_replies and not is_dev_session():
+		# Said here rather than left to the server's 403, so the fix is in the message.
+		return _fail("bad_request", 0, "fake replies need a developer session: run from the editor with a developer token")
+	var res := await _post(path + _dev_query(path), request, true)
 	if not res.ok and res.error.status == 401:
 		# The token died early (the developer changed the AppID, the server was
 		# redeployed with a new key...). One fresh ticket, one retry.
@@ -152,7 +170,7 @@ func _call(path: String, request: Dictionary) -> Dictionary:
 		s = await sign_in()
 		if not s.ok:
 			return s
-		res = await _post(path, request, true)
+		res = await _post(path + _dev_query(path), request, true)
 	if not res.ok:
 		return res
 	var out: Dictionary = res.body
@@ -167,6 +185,17 @@ func _dev_session(access_token: String) -> Dictionary:
 	if not res.ok:
 		return res
 	return _adopt_session(res.body)
+
+
+func _dev_query(path: String) -> String:
+	if not is_dev_session():
+		return ""
+	var q := PackedStringArray()
+	if use_drafts and path == "/act":
+		q.append("playbooks=draft")
+	if fake_replies:
+		q.append("fake=1")
+	return "" if q.is_empty() else "?" + "&".join(q)
 
 
 func _exchange_fresh_ticket() -> Dictionary:

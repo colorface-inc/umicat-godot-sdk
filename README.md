@@ -73,6 +73,19 @@ Your calls count as one player against the AI service's per-player daily limit
 and its monthly budget, which must be set (Dashboard → Steam access) even before
 you have an AppID. `UmicatAI.is_dev_session()` tells you which path you are on.
 
+In a developer session:
+
+- **Drafts.** Calls use the playbooks as they are in the workspace right now —
+  edit in umicat, run again, no release needed (not even a first one).
+  `UmicatAI.use_drafts = false` tests the release instead.
+- **Fake replies.** `UmicatAI.fake_replies = true`: the server still checks your
+  token, the playbook name and the request, then answers
+  `[fake reply · suspect] You said: …` instead of calling a model — free, and
+  never stopped by the budget. If you declared actions, the first one comes back
+  with an example argument of each type, so your action-handling code runs too.
+
+A player on Steam always gets the release and a real answer.
+
 ## Testing before you have your own AppID
 
 Use Valve's test app **480**: `steam_appid.txt` containing `480`, and 480 in
