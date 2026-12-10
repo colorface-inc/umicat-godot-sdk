@@ -1,0 +1,37 @@
+# CLAUDE.md — umicat-godot-sdk
+
+The Godot client for an umicat AI service (umicat-design ADR-069, phase 2).
+One file does the work: `addons/umicat_ai/umicat_ai.gd`, the `UmicatAI`
+autoload. The server half is game-manager's `/ext/v1/ai-services/{id}/*`
+(its CLAUDE.md, "The external API").
+
+## Rules it encodes, each from a measurement
+
+- **`Steam.run_callbacks()` every frame**, by default. In the PoC the ticket
+  callback never arrived with `steamInitEx(..., true)` alone.
+- **Use the GodotSteam GDExtension**, not the prebuilt GodotSteam editor: the
+  4.7.2 module build initialised and reported ownership but
+  `getAuthTicketForWebApi` returned handle 0 and no callback (PoC, 2026-12-10).
+- **A ticket is exchanged once** (the server refuses a second use; Steam would
+  not), then cancelled. A ticket dies with the process.
+- **Concurrent first calls share one sign-in** (`_signing_in` + a signal).
+  Without it two calls exchange two tickets — tested.
+- **401 → one fresh ticket, one retry.** Not more: a second 401 means the
+  server will not accept this player, and looping would burn tickets.
+- **Steam is reached through `Engine.get_singleton("Steam")`**, never the bare
+  `Steam` identifier, so a project without GodotSteam still parses and gets
+  `steam_unavailable` instead of a script error.
+- **Never throws**: every path returns `{ok, ...}` or `{ok: false, error}`.
+
+## Verifying
+
+`umicat-infra/playwright/ai-service-godot-sdk-e2e.mjs` (needs the Steam client
+signed in and GodotSteam in `addons/godotsteam/`, which is gitignored): it sets
+up an AI service on prod and runs `tests/sdk_test.tscn` in two phases — 17 SDK
+claims plus the setup. Passed 2026-12-10, 25/25. Reverse-verified: with the 401
+retry and the shared sign-in removed, three claims fail.
+
+Not yet done: the example scene run by hand in the editor, a launch from the
+Steam library, Steam Deck (ADR-069 layer 4, waits on umicat's own AppID), and
+the Asset Library listing. The headless Godot process aborts on exit (code 134)
+after Steam is initialised; it does not affect results.

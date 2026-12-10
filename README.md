@@ -1,0 +1,72 @@
+# umicat AI for Godot
+
+Characters in your Steam game that talk and act, written as **playbooks** in a
+[umicat](https://umicat.ai) AI service. No model key ships in your game, players
+need no account, and you set the budget.
+
+```gdscript
+UmicatAI.configure("<your AI service project id>")
+
+var r := await UmicatAI.act({
+    "playbook": "suspect",
+    "observation": {"room": "lobby", "clues_found": 2},
+    "history": [{"from": "player", "text": "Where were you at midnight?"}],
+    "actions": [{"name": "confess", "description": "Admit the truth", "args": {"to": "string"}}],
+})
+if r.ok:
+    $Dialogue.text = r.say          # what the character says
+    for a in r.do: _try(a)          # actions it chose — your game decides if they happen
+elif r.error.code in ["budget", "limited"]:
+    $Dialogue.text = "..."          # quiet for now; never crash on these
+```
+
+## Install
+
+1. Godot **4.4+**. Install **GodotSteam** (the *GDExtension* one) from the Asset
+   Library, and initialise Steam the way you already do (`steamInitEx`).
+2. Copy `addons/umicat_ai/` into your project and enable **umicat AI** in
+   Project Settings → Plugins. That registers the `UmicatAI` autoload.
+3. In umicat: create an **AI service**, write and **release** its playbooks, then
+   **Dashboard → Steam access**: turn it on, enter your game's AppID, a
+   publisher Steam Web API key, a monthly budget and a per-player daily limit.
+
+## What it does for you
+
+- **Sign-in.** On the first call it asks Steam for a Web API ticket (identity
+  `umicat`), exchanges it once for a ~15-minute token and reuses that. Calls made
+  together share one sign-in. `await UmicatAI.sign_in()` does it early, if you want.
+- **Expiry.** A token is renewed before it expires; if the server refuses one
+  anyway, the SDK gets a fresh ticket and retries the call once.
+- **Steam callbacks.** It calls `Steam.run_callbacks()` every frame — tickets never
+  arrive without it. Set `UmicatAI.drive_steam_callbacks = false` if your game
+  already does.
+- **Never throws.** Every call returns a Dictionary: `ok` and the answer, or
+  `ok == false` and `error = {code, status, message}`.
+
+| `error.code` | Meaning |
+|---|---|
+| `steam_unavailable` | GodotSteam missing, Steam not running/signed in, or no ticket |
+| `not_configured` | `configure()` not called |
+| `unauthorized` (401) | refused even with a fresh ticket |
+| `forbidden` (403) | Steam access is off, or this player does not own the game |
+| `not_found` (404) | no such service, or that playbook is not in the release |
+| `conflict` (409) | nothing released yet |
+| `budget` (402) | your monthly budget or credits are spent |
+| `limited` (429) | rate limit, or this player's daily limit |
+| `bad_request` (400), `steam_key` (502), `timeout`, `network`, `server` | |
+
+`UmicatAI.complete({"prompt": ...})` is a one-shot completion with no playbook.
+
+## Testing before you have your own AppID
+
+Use Valve's test app **480**: `steam_appid.txt` containing `480`, and 480 in
+Steam access. Ownership is not checked for 480, so keep that project's budget
+tiny. A Steam ticket stops working when the game process exits.
+
+## This repository
+
+`project.godot` here is the SDK's development project: `example/` (type a line,
+the character answers; `UMICAT_PROJECT=<id>` or edit `PROJECT_ID`) and
+`tests/sdk_test.tscn`, which umicat runs against production with a real Steam
+client (`umicat-infra/playwright/ai-service-godot-sdk-e2e.mjs`). GodotSteam is
+not committed — install it from the Asset Library to run either.

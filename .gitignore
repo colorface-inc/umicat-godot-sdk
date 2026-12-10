@@ -1,0 +1,4 @@
+.godot/
+# GodotSteam is installed from the Asset Library (~90 MB of binaries); not ours to commit.
+addons/godotsteam/
+*.hex

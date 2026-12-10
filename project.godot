@@ -1,0 +1,18 @@
+; The SDK's own development project: the example scene and the tests.
+; A game uses only addons/umicat_ai/ (plus GodotSteam).
+
+config_version=5
+
+[application]
+
+config/name="umicat AI SDK"
+run/main_scene="res://example/main.tscn"
+config/features=PackedStringArray("4.4")
+
+[autoload]
+
+UmicatAI="*res://addons/umicat_ai/umicat_ai.gd"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/umicat_ai/plugin.cfg")

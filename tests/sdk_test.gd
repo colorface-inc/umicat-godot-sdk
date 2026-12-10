@@ -1,0 +1,91 @@
+extends Node
+## ADR-069 phase 2, verification layer 3, scripted: the SDK against prod with a
+## real Steam client. Driven by umicat-infra/playwright/ai-service-godot-sdk-e2e.mjs,
+## which creates the AI service, releases a playbook whose character ends every
+## reply with "meow", turns on Steam access for AppID 480, and runs this twice:
+##
+##   UMICAT_PROJECT=<id> UMICAT_PHASE=a  godot --headless --path . res://tests/sdk_test.tscn
+##   UMICAT_PROJECT=<id> UMICAT_PHASE=b  ...   (after the driver lowers the per-player cap)
+##
+## One line per claim, `PASS name` / `FAIL name — detail`, then `DONE <failures>`.
+
+var failures := 0
+var sign_ins := 0
+
+
+func check(cond: bool, name: String, detail = null) -> void:
+	if cond:
+		print("PASS ", name)
+	else:
+		failures += 1
+		print("FAIL ", name, " — ", detail)
+
+
+func _ready() -> void:
+	var steam: Object = Engine.get_singleton("Steam")
+	var init: Dictionary = steam.steamInitEx(480, false)
+	check(init.get("status", -1) == 0, "Steam initialised", init)
+	UmicatAI.configure(OS.get_environment("UMICAT_PROJECT"),
+		{"base_url": OS.get_environment("UMICAT_BASE") if OS.get_environment("UMICAT_BASE") != "" else "https://api.umicat.ai"})
+	UmicatAI.signed_in.connect(func(_id): sign_ins += 1)
+	if OS.get_environment("UMICAT_PHASE") == "b":
+		await phase_b()
+	else:
+		await phase_a()
+	print("DONE ", failures)
+	get_tree().quit(1 if failures > 0 else 0)
+
+
+func phase_a() -> void:
+	# Two calls before anyone has signed in share ONE ticket and ONE exchange.
+	var first := [{}, {}]
+	var go := func(i: int) -> void:
+		first[i] = await UmicatAI.act({"playbook": "suspect", "history": [{"from": "player", "text": "Where were you at midnight?"}]})
+	go.call(0)
+	go.call(1)
+	var waited := 0
+	while (first[0].is_empty() or first[1].is_empty()) and waited < 900:
+		await get_tree().create_timer(0.1).timeout
+		waited += 1
+	check(first[0].get("ok", false) and first[1].get("ok", false), "two concurrent first calls both answer", first)
+	check(sign_ins == 1, "and share one sign-in", sign_ins)
+	var say := String(first[0].get("say", ""))
+	check(say.to_lower().contains("meow"), "the reply follows the released playbook", say)
+	check(first[0].get("usage", {}).get("balanceCredits", 0) == -1, "the developer's balance is not in the reply", first[0].get("usage"))
+	check(UmicatAI.steam_id().length() == 17, "the SDK knows the player's SteamID", UmicatAI.steam_id())
+
+	var c := await UmicatAI.complete({"prompt": "Reply with the single word: ready"})
+	check(c.ok and String(c.get("text", "")).to_lower().contains("ready"), "complete answers", c)
+
+	# A token the server no longer accepts: one fresh ticket, one retry, and the caller never sees it.
+	UmicatAI._token = "not-a-token"
+	var r := await UmicatAI.act({"playbook": "suspect"})
+	check(r.ok, "a refused token is replaced and the call retried", r)
+	check(sign_ins == 2, "with exactly one new sign-in", sign_ins)
+
+	r = await UmicatAI.act({"playbook": "ghost"})
+	check(not r.ok and r.error.code == "not_found" and String(r.error.message).contains("ghost"), "a playbook not in the release is not_found, naming it", r)
+
+	var saved_timeout := UmicatAI.timeout_sec
+	UmicatAI.timeout_sec = 0.01
+	r = await UmicatAI.act({"playbook": "suspect"})
+	check(not r.ok and r.error.code == "timeout", "a slow answer is a timeout", r)
+	UmicatAI.timeout_sec = saved_timeout
+
+	var saved_base := UmicatAI.base_url
+	UmicatAI.base_url = "http://127.0.0.1:9"
+	r = await UmicatAI.act({"playbook": "suspect"})
+	check(not r.ok and r.error.code == "network", "an unreachable server is a network error", r)
+	UmicatAI.base_url = saved_base
+
+	var saved_id := UmicatAI.project_id
+	UmicatAI.configure("")
+	r = await UmicatAI.act({"playbook": "suspect"})
+	check(not r.ok and r.error.code == "not_configured", "no project id is not_configured", r)
+	UmicatAI.configure(saved_id)
+
+
+func phase_b() -> void:
+	# The driver set this player's daily cap below what phase a already spent.
+	var r := await UmicatAI.act({"playbook": "suspect"})
+	check(not r.ok and r.error.code == "limited" and String(r.error.message).contains("daily"), "the per-player daily cap is `limited`", r)
