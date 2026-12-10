@@ -99,3 +99,7 @@ the character answers; `UMICAT_PROJECT=<id>` or edit `PROJECT_ID`) and
 `tests/sdk_test.tscn`, which umicat runs against production with a real Steam
 client (`umicat-infra/playwright/ai-service-godot-sdk-e2e.mjs`). GodotSteam is
 not committed — install it from the Asset Library to run either.
+
+## License
+
+MIT — see [LICENSE](LICENSE). A copy ships inside `addons/umicat_ai/`, so it travels with the addon.
