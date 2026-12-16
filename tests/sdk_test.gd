@@ -60,8 +60,17 @@ func phase_a() -> void:
 	check(first[0].get("usage", {}).get("balanceCredits", 0) == -1, "the developer's balance is not in the reply", first[0].get("usage"))
 	check(UmicatAI.steam_id().length() == 17, "the SDK knows the player's SteamID", UmicatAI.steam_id())
 
+	# A task: the prompt is in the AI service project, the game sends a name and values.
+	var t := await UmicatAI.task("mood", {"said": "Give me your gold or else.", "loud": "shouting"})
+	check(t.ok and String(t.get("text", "")) in ["friendly", "hostile"], "a released task answers with one of its choices", t)
+	t = await UmicatAI.task("mood", {"said": "hi", "loud": "whispering"})
+	check(not t.ok and t.error.status == 400 and String(t.error.message).contains("\"loud\" must be one of"), "a value that does not fit is refused, naming the variable", t)
+	t = await UmicatAI.task("no_such_task", {})
+	check(not t.ok and t.error.status == 404, "a task that is not in the release is a 404", t)
+
+	# A prompt written in the game: a released game is refused unless the owner allowed it.
 	var c := await UmicatAI.complete({"prompt": "Reply with the single word: ready"})
-	check(c.ok and String(c.get("text", "")).to_lower().contains("ready"), "complete answers", c)
+	check(not c.ok and c.error.status == 403 and String(c.error.message).contains("does not accept prompts written in the game"), "complete from a released game is refused by default", c)
 
 	# A token the server no longer accepts: one fresh ticket, one retry, and the caller never sees it.
 	UmicatAI._token = "not-a-token"
@@ -128,7 +137,12 @@ func phase_dev() -> void:
 	var acts: Array = r.get("do", [])
 	check(acts.size() == 1 and acts[0].name == "accuse" and acts[0].args.certainty == 1, "with the declared action and example arguments", acts)
 	var c := await UmicatAI.complete({"prompt": "Name three suspects"})
-	check(c.ok and String(c.get("text", "")).begins_with("[fake completion]"), "fake completions too", c)
+	check(c.ok and String(c.get("text", "")).begins_with("[fake completion]"), "fake completions too — a developer may always send a prompt", c)
+	# The DRAFT task (unreleased): use_drafts covers tasks as it covers playbooks.
+	var t := await UmicatAI.task("draft_only", {"word": "x"})
+	check(t.ok and String(t.get("text", "")) == "[fake reply for task draft_only]", "a draft task is callable from the editor", t)
+	t = await UmicatAI.task("draft_only", {"word": "this is far too long"})
+	check(not t.ok and t.error.status == 400 and String(t.error.message).contains("at most 5 characters"), "and checks its variables like a released one", t)
 	UmicatAI.fake_replies = false
 
 

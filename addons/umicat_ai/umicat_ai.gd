@@ -49,7 +49,7 @@ signal _sign_in_finished
 
 const IDENTITY := "umicat"
 const DEFAULT_BASE_URL := "https://api.umicat.ai"
-const VERSION := "0.1.0"
+const VERSION := "0.2.0"
 ## Renew this long before the token's expiry, so a call never leaves with a token that dies in flight.
 const RENEW_MARGIN_MS := 60_000
 ## Where the editor menu keeps the developer token: this machine's per-project
@@ -95,8 +95,27 @@ func act(request: Dictionary) -> Dictionary:
 	return await _call("/act", request)
 
 
-## A one-shot completion with no playbook: {prompt, system?, maxTokens?, ...}.
+## Run a task: a prompt you wrote in the AI service project
+## (public/tasks/<name>.md), by name, with the values it declares. The game
+## never sends the prompt. Success: {ok: true, text: String}.
+##
+## A value that does not fit what the task declares is {ok: false, error:
+## {status: 400, message}} naming the variable, and no model is called. A task whose
+## output is `one-of` answers with one of its choices, or {ok: false} with no
+## text when the model's answer was none of them — check `ok`.
+##
+## In the editor with `use_drafts`, this runs the task file as it is now in the
+## workspace, unreleased.
+func task(task_name: String, variables: Dictionary = {}) -> Dictionary:
+	return await _call("/task", {"task": task_name, "variables": variables})
+
+
+## A completion whose PROMPT the game supplies: {prompt, system?, maxTokens?, ...}.
 ## Success: {ok: true, text: String}.
+##
+## A released game gets 403 from this unless the project's owner turned on
+## "Accept prompts written in the game" — use `task` instead. It always works
+## in a developer session, which is how a prompt is tried before it becomes a task.
 func complete(request: Dictionary) -> Dictionary:
 	return await _call("/complete", request)
 
@@ -193,6 +212,8 @@ func _dev_query(path: String) -> String:
 	var q := PackedStringArray()
 	if use_drafts and path == "/act":
 		q.append("playbooks=draft")
+	if use_drafts and path == "/task":
+		q.append("tasks=draft")
 	if fake_replies:
 		q.append("fake=1")
 	return "" if q.is_empty() else "?" + "&".join(q)

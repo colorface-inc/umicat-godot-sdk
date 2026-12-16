@@ -55,7 +55,24 @@ elif r.error.code in ["budget", "limited"]:
 | `limited` (429) | rate limit, or this player's daily limit |
 | `bad_request` (400), `steam_key` (502), `timeout`, `network`, `server` | |
 
-`UmicatAI.complete({"prompt": ...})` is a one-shot completion with no playbook.
+**Tasks** are the game's one-shot text jobs — name an item, classify what the
+player typed. The prompt is a file in your AI service project
+(`public/tasks/<name>.md`); the game sends its name and its variables:
+
+```gdscript
+var t := await UmicatAI.task("name_item", {"rarity": "rare", "level": 12, "theme": "frost"})
+if t.ok:
+    label.text = t.text
+```
+
+A value that does not fit what the task declares comes back as `ok: false` with
+`error.status == 400` and a message naming the variable. See
+[Tasks](https://docs.umicat.ai/en/docs/ai-service/tasks).
+
+`UmicatAI.complete({"prompt": ...})` sends a prompt written in the game. A
+released game is refused (403) unless the project's owner turned on *Accept
+prompts written in the game*; it always works from the editor with a developer
+token, which is how a prompt is tried before it becomes a task.
 
 ## Developing without Steam
 
