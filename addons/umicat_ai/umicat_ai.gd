@@ -49,7 +49,7 @@ signal _sign_in_finished
 
 const IDENTITY := "umicat"
 const DEFAULT_BASE_URL := "https://api.umicat.ai"
-const VERSION := "0.2.0"
+const VERSION := "0.3.0"
 ## Renew this long before the token's expiry, so a call never leaves with a token that dies in flight.
 const RENEW_MARGIN_MS := 60_000
 ## Where the editor menu keeps the developer token: this machine's per-project
