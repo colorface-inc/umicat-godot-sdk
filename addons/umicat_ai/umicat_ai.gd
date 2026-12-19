@@ -90,14 +90,17 @@ func configure(p_project_id: String, options: Dictionary = {}) -> void:
 
 ## Ask a playbook's character what it says and does. `request` is the server's
 ## AiActRequest: playbook, observation, history, actions, options.
-## Success: {ok: true, say: String, do: Array, usage: Dictionary}.
+## Success: {ok: true, say: String, do: Array, usage: Dictionary}, plus
+## truncated: true when the reply stopped at maxTokens (the line may be cut off
+## or missing, and was still charged — raise maxTokens or leave it unset).
 func act(request: Dictionary) -> Dictionary:
 	return await _call("/act", request)
 
 
 ## Run a task: a prompt you wrote in the AI service project
 ## (public/tasks/<name>.md), by name, with the values it declares. The game
-## never sends the prompt. Success: {ok: true, text: String}.
+## never sends the prompt. Success: {ok: true, text: String}, plus truncated: true
+## when the reply stopped at the task's maxOutputTokens.
 ##
 ## A value that does not fit what the task declares is {ok: false, error:
 ## {status: 400, message}} naming the variable, and no model is called. A task whose
