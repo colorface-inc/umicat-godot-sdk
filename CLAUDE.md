@@ -46,3 +46,20 @@ Not yet done: the example scene run by hand in the editor, a launch from the
 Steam library, Steam Deck (ADR-069 layer 4, waits on umicat's own AppID), and
 the Asset Library listing. The headless Godot process aborts on exit (code 134)
 after Steam is initialised; it does not affect results.
+
+## Reply flags
+
+`act` / `task` / `complete` return the server's body as is, so `truncated:
+true` (the reply stopped at `maxTokens`, server ADR-074 D10) reaches the game
+with no code here; it is documented on the three functions.
+
+## Releasing
+
+Public, installed by copying `addons/umicat_ai/`. The version is in TWO places:
+`VERSION` in `umicat_ai.gd` (sent as the User-Agent) and `version` in
+`addons/umicat_ai/plugin.cfg`. Tag `vX.Y.Z` and update the docs page
+(umicat-docs `godot.mdx`) if a feature names a minimum version.
+
+**Check `plugin.cfg` is not empty before tagging.** 0.2.0 (2026-12-16) shipped
+it as a zero-byte file, so the plugin could not be enabled in Project Settings
+→ Plugins, and no test caught it. Restored in 0.3.0 (2026-12-19).
