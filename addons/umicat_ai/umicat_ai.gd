@@ -18,6 +18,8 @@ extends Node
 ##   not_configured     configure() was not called
 ##   unauthorized  401  the ticket or token was refused even after a fresh one
 ##   forbidden     403  Steam access is off, or this player does not own the game
+##                      (error.reason names the service's reason when it gives one,
+##                      e.g. "feature_not_enabled", "memory_needs_player")
 ##   not_found     404  no such AI service, or the playbook is not in the release
 ##   conflict      409  nothing has been released yet
 ##   budget        402  the developer's monthly budget or credits are spent
@@ -49,7 +51,7 @@ signal _sign_in_finished
 
 const IDENTITY := "umicat"
 const DEFAULT_BASE_URL := "https://api.umicat.ai"
-const VERSION := "0.4.0"
+const VERSION := "0.5.0"
 ## Renew this long before the token's expiry, so a call never leaves with a token that dies in flight.
 const RENEW_MARGIN_MS := 60_000
 ## Where the editor menu keeps the developer token: this machine's per-project
@@ -99,6 +101,14 @@ func configure(p_project_id: String, options: Dictionary = {}) -> void:
 ## for on every turn. The reply then may carry rejected: [{name, args, reason}]
 ## (calls that broke a limit; not in `do`) and missing: [names] (required actions
 ## with no accepted call). Both absent when there is nothing to report.
+##
+## Memory (0.5.0): add "memory": {"key": "npc:mira", "read": {"maxChars": 4000},
+## "write": true, "expiresInDays": 30} and the service puts this player's stored
+## conversation with that key in front of `history`, and stores this turn.
+## Send only the NEW lines in `history` then. The reply carries
+## memory: {attachedChars, stored}. A player who did not sign in has no memory
+## (forbidden, reason "memory_needs_player"); a released game reads only once
+## the developer set "Memory per call" in the Dashboard.
 func act(request: Dictionary) -> Dictionary:
 	return await _call("/act", request)
 
@@ -127,6 +137,30 @@ func task(task_name: String, variables: Dictionary = {}) -> Dictionary:
 ## in a developer session, which is how a prompt is tried before it becomes a task.
 func complete(request: Dictionary) -> Dictionary:
 	return await _call("/complete", request)
+
+
+## This player's memories: {ok, memories: [{key, chars, entries, expiresAt, updatedAt}]}.
+func memory_list() -> Dictionary:
+	return await _call("/memory/list", {})
+
+
+## What one memory holds, oldest first: {ok, key, entries: [{kind, content, at}]}.
+func memory_read(key: String) -> Dictionary:
+	return await _call("/memory/read", {"key": key})
+
+
+## Forget one memory of this player. {ok, cleared, entries}.
+func memory_clear(key: String) -> Dictionary:
+	return await _call("/memory/clear", {"key": key})
+
+
+## Write a fact into a memory ("The player saved the cat."); the character hears
+## it as the game speaking. expires_in_days: -1 keeps the memory's expiry, 0 = never.
+func memory_write(key: String, fact: String, expires_in_days: int = -1) -> Dictionary:
+	var body := {"key": key, "fact": fact}
+	if expires_in_days >= 0:
+		body["expiresInDays"] = expires_in_days
+	return await _call("/memory/write", body)
 
 
 func is_signed_in() -> bool:
@@ -310,7 +344,11 @@ func _post(path: String, body: Dictionary, with_token: bool, bearer_override := 
 	var message := text
 	if parsed is Dictionary and parsed.has("message"):
 		message = String(parsed.message)
-	return _fail(_code_for(status), status, message)
+	var out := _fail(_code_for(status), status, message)
+	# The service's own reason, when it gives one (feature_not_enabled, memory_needs_player, ...).
+	if parsed is Dictionary and parsed.has("code"):
+		out.error["reason"] = String(parsed.code)
+	return out
 
 
 static func _code_for(status: int) -> String:

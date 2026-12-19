@@ -138,6 +138,23 @@ func phase_dev() -> void:
 	var acts: Array = r.get("do", [])
 	check(acts.size() == 1 and acts[0].name == "accuse" and acts[0].args.certainty == 1, "with the declared action and example arguments", acts)
 	check(r.get("missing", []) == ["set_mood"] and not r.has("rejected"), "a required action it did not call comes back under missing", r)
+	# Memory (0.5.0): a fact written by the game, then a turn that reads and stores.
+	var mw := await UmicatAI.memory_write("npc:mira", "The player saved the cat.")
+	check(mw.ok, "memory_write stores a fact", mw)
+	var mem_ask := ask.duplicate()
+	mem_ask["memory"] = {"key": "npc:mira", "read": {"maxChars": 4000}, "write": true}
+	r = await UmicatAI.act(mem_ask)
+	check(r.ok and int(r.get("memory", {}).get("attachedChars", 0)) > 0 and r.memory.stored == true,
+		"act reads the memory and stores the turn", r.get("memory"))
+	var ml := await UmicatAI.memory_list()
+	check(ml.ok and ml.memories.size() == 1 and ml.memories[0].key == "npc:mira" and int(ml.memories[0].entries) == 2,
+		"memory_list names it, with the fact and the turn", ml)
+	var mr := await UmicatAI.memory_read("npc:mira")
+	check(mr.ok and mr.entries.size() == 2 and mr.entries[0].kind == "fact", "memory_read returns them oldest first", mr)
+	var mc := await UmicatAI.memory_clear("npc:mira")
+	check(mc.ok and (await UmicatAI.memory_list()).memories.is_empty(), "memory_clear forgets it", mc)
+	var bad := await UmicatAI.memory_write("has space", "x")
+	check(not bad.ok and bad.error.status == 400, "a bad key is a 400", bad)
 	var c := await UmicatAI.complete({"prompt": "Name three suspects"})
 	check(c.ok and String(c.get("text", "")).begins_with("[fake completion]"), "fake completions too — a developer may always send a prompt", c)
 	# The DRAFT task (unreleased): use_drafts covers tasks as it covers playbooks.
