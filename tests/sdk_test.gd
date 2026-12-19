@@ -130,12 +130,14 @@ func phase_dev() -> void:
 
 	UmicatAI.fake_replies = true
 	var with_action := ask.duplicate()
-	with_action["actions"] = [{"name": "accuse", "args": {"who": "string", "certainty": "number"}}]
+	with_action["actions"] = [{"name": "accuse", "args": {"who": "string", "certainty": "number"}},
+		{"name": "set_mood", "required": true, "args": {"trust": {"type": "integer", "min": 0, "max": 100}, "emotion": {"enum": ["CALM", "ANGRY"]}}}]
 	r = await UmicatAI.act(with_action)
 	check(r.ok and String(r.get("say", "")).begins_with("[fake reply · suspect (draft)]"), "fake_replies answers without a model", r)
 	check(r.ok and r.get("usage", {}).get("model") == "fake", "and says it was fake", r.get("usage"))
 	var acts: Array = r.get("do", [])
 	check(acts.size() == 1 and acts[0].name == "accuse" and acts[0].args.certainty == 1, "with the declared action and example arguments", acts)
+	check(r.get("missing", []) == ["set_mood"] and not r.has("rejected"), "a required action it did not call comes back under missing", r)
 	var c := await UmicatAI.complete({"prompt": "Name three suspects"})
 	check(c.ok and String(c.get("text", "")).begins_with("[fake completion]"), "fake completions too — a developer may always send a prompt", c)
 	# The DRAFT task (unreleased): use_drafts covers tasks as it covers playbooks.

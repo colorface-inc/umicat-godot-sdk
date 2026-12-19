@@ -49,7 +49,7 @@ signal _sign_in_finished
 
 const IDENTITY := "umicat"
 const DEFAULT_BASE_URL := "https://api.umicat.ai"
-const VERSION := "0.3.0"
+const VERSION := "0.4.0"
 ## Renew this long before the token's expiry, so a call never leaves with a token that dies in flight.
 const RENEW_MARGIN_MS := 60_000
 ## Where the editor menu keeps the developer token: this machine's per-project
@@ -93,6 +93,12 @@ func configure(p_project_id: String, options: Dictionary = {}) -> void:
 ## Success: {ok: true, say: String, do: Array, usage: Dictionary}, plus
 ## truncated: true when the reply stopped at maxTokens (the line may be cut off
 ## or missing, and was still charged — raise maxTokens or leave it unset).
+##
+## An arg may be declared with limits — {"type": "integer", "min": 0, "max": 100}
+## or {"enum": ["CALM", "ANGRY"]} — and an action with "required": true is asked
+## for on every turn. The reply then may carry rejected: [{name, args, reason}]
+## (calls that broke a limit; not in `do`) and missing: [names] (required actions
+## with no accepted call). Both absent when there is nothing to report.
 func act(request: Dictionary) -> Dictionary:
 	return await _call("/act", request)
 
